@@ -1,0 +1,225 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-pitch: #000000;
+    --bg-obsidian: #0d0d0d;
+    --bg-charcoal: #141414;
+    --border-hairline: #262626;
+    --brand-burgundy: #6d001a;
+    --brand-crimson: #8a0021;
+    --text-white: #ffffff;
+    --text-silver: #a3a3a3;
+    --alert-rose: #ff99ac;
+  }
+
+  html,
+  body {
+    background-color: #000000;
+    color: #ffffff;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  }
+
+  .font-mono-tabular {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Subtle luxury scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #000000;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #262626;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #6d001a;
+}
+
+/* Hide scrollbars for horizontal pill bars and mobile carousels */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.burgundy-glow {
+  box-shadow: 0 0 28px rgba(109, 0, 26, 0.35), inset 0 1px 0 rgba(255, 153, 172, 0.08);
+}
+
+.burgundy-glow-hover:hover {
+  box-shadow: 0 0 32px rgba(138, 0, 33, 0.45);
+}
+
+/* GPU-accelerated Aurora Orbs & Crimson Sweep */
+@keyframes auroraDriftOne {
+  0%,
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+    opacity: 0.42;
+  }
+  50% {
+    transform: translate3d(8%, 6%, 0) scale(1.12);
+    opacity: 0.62;
+  }
+}
+
+@keyframes auroraDriftTwo {
+  0%,
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1.04);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translate3d(-9%, 8%, 0) scale(0.94);
+    opacity: 0.56;
+  }
+}
+
+@keyframes auroraDriftThree {
+  0%,
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(0.96);
+    opacity: 0.3;
+  }
+  50% {
+    transform: translate3d(7%, -7%, 0) scale(1.1);
+    opacity: 0.5;
+  }
+}
+
+@keyframes crimsonSweepDown {
+  0% {
+    transform: translate3d(0, -10vh, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.65;
+  }
+  88% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translate3d(0, 110vh, 0);
+    opacity: 0;
+  }
+}
+
+.animate-aurora-1 {
+  animation: auroraDriftOne 18s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-aurora-2 {
+  animation: auroraDriftTwo 22s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-aurora-3 {
+  animation: auroraDriftThree 26s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-crimson-sweep {
+  animation: crimsonSweepDown 14s linear infinite;
+  will-change: transform, opacity;
+}
+
+/* Shake animation for incorrect PIN entry */
+@keyframes pinShake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20%, 60% {
+    transform: translateX(-10px);
+  }
+  40%, 80% {
+    transform: translateX(10px);
+  }
+}
+
+.animate-shake {
+  animation: pinShake 0.35s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-aurora-1,
+  .animate-aurora-2,
+  .animate-aurora-3,
+  .animate-crimson-sweep {
+    animation: none;
+  }
+}
+
+/* Official Payment Receipt Print / PDF Layout */
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    background: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  #root {
+    display: none !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .receipt-modal-portal {
+    position: static !important;
+    inset: auto !important;
+    background: #000000 !important;
+    backdrop-filter: none !important;
+    padding: 16px !important;
+    overflow: visible !important;
+    display: flex !important;
+    justify-content: center !important;
+    align-items: flex-start !important;
+  }
+
+  .receipt-modal-portal > div {
+    max-height: none !important;
+    overflow: visible !important;
+    width: 100% !important;
+    max-width: 500px !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: transparent !important;
+  }
+
+  .receipt-modal-portal .grid {
+    display: block !important;
+    padding: 0 !important;
+  }
+
+  .receipt-print-area {
+    border-radius: 16px !important;
+    box-shadow: none !important;
+  }
+}
