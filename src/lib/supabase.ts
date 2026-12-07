@@ -4,6 +4,7 @@ import {
   AuditLogTemplateType,
   Gender,
   Member,
+  MemberActivityStatus,
   MessageTemplates,
   PaymentReceipt,
   ReceiptPaymentStatus,
@@ -12,8 +13,16 @@ import { DEFAULT_ADMIN_PIN } from '../constants/plans';
 import { mapPlanNameToId } from '../utils/excelEngine';
 import { formatDisplayDate, toLocalIsoDate } from '../utils/dateAndStatus';
 
-const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
-const supabaseAnonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+export const DEFAULT_SUPABASE_URL = 'https://swafixnngifmrfxhhdum.supabase.co';
+export const DEFAULT_SUPABASE_ANON_KEY =
+  'sb_publishable_qh1EV79zYGpVKcezFuKp-w_OqlRP9Sd';
+
+const supabaseUrl = (
+  import.meta.env.VITE_SUPABASE_URL || DEFAULT_SUPABASE_URL
+).trim();
+const supabaseAnonKey = (
+  import.meta.env.VITE_SUPABASE_ANON_KEY || DEFAULT_SUPABASE_ANON_KEY
+).trim();
 
 export const isSupabaseConfigured: boolean = Boolean(
   supabaseUrl && supabaseAnonKey
@@ -46,7 +55,11 @@ export interface SupabaseOpResult {
 // Row <-> Domain Model Mappers (Matched to Live Supabase Schema)
 // ============================================================
 
-function memberToRow(m: Member, includeGender = true): Record<string, unknown> {
+function memberToRow(
+  m: Member,
+  includeGender = true,
+  includeStatus = true
+): Record<string, unknown> {
   const row: Record<string, unknown> = {
     id: m.id,
     name: m.name,
@@ -60,6 +73,9 @@ function memberToRow(m: Member, includeGender = true): Record<string, unknown> {
   };
   if (includeGender) {
     row.gender = m.gender || 'Male';
+  }
+  if (includeStatus) {
+    row.status = m.status === 'Inactive' ? 'Inactive' : 'Active';
   }
   return row;
 }
@@ -81,10 +97,17 @@ export function rowToMember(row: Record<string, unknown>): Member {
     gender = 'Male';
   }
 
+  const rawStatus = String(row.status || '').trim().toLowerCase();
+  const status: MemberActivityStatus =
+    rawStatus === 'inactive' || rawStatus === 'stopped' || rawStatus === 'left'
+      ? 'Inactive'
+      : 'Active';
+
   return {
     id: String(row.id || ''),
     name: String(row.name || ''),
     gender,
+    status,
     phone: String(row.phone || ''),
     email: row.email ? String(row.email) : undefined,
     dob: row.dob ? String(row.dob) : undefined,
@@ -101,7 +124,8 @@ export function rowToMember(row: Record<string, unknown>): Member {
 function receiptToRow(r: PaymentReceipt): Record<string, unknown> {
   const subTotal = typeof r.subTotal === 'number' ? r.subTotal : r.amount;
   const discount = typeof r.discount === 'number' ? r.discount : 0;
-  const netAmount = Math.max(0, subTotal - discount);
+  const balanceDue = typeof r.balanceDue === 'number' ? Math.max(0, r.balanceDue) : 0;
+  const netAmount = Math.max(0, subTotal - discount - balanceDue);
   const validity =
     (r.validityText || '').trim() ||
     `${formatDisplayDate(r.startDate)} to ${formatDisplayDate(r.endDate)}`;
@@ -141,13 +165,15 @@ export function rowToReceipt(row: Record<string, unknown>): PaymentReceipt {
     : rawStatus.includes('PENDING')
     ? 'PENDING'
     : 'PAID';
+  const balanceDue = Math.max(0, subTotal - discount - totalPaid);
 
   const createdAt = String(row.created_at || new Date().toISOString());
   const createdIsoDate = createdAt.slice(0, 10);
   const receiptDateStr = row.receipt_date ? String(row.receipt_date) : '';
+  const receiptNo = String(row.receipt_no || '');
 
   return {
-    receiptNo: String(row.receipt_no || ''),
+    receiptNo,
     memberId: String(row.member_id || ''),
     memberName: String(row.client_name || row.member_name || ''),
     phone: String(row.phone || ''),
@@ -155,6 +181,7 @@ export function rowToReceipt(row: Record<string, unknown>): PaymentReceipt {
     planName: String(row.plan_name || ''),
     subTotal,
     discount,
+    balanceDue: balanceDue > 0 ? balanceDue : undefined,
     amount: totalPaid,
     startDate: String(row.start_date || createdIsoDate),
     endDate: String(row.end_date || createdIsoDate),
@@ -173,7 +200,7 @@ export function rowToReceipt(row: Record<string, unknown>): PaymentReceipt {
         : row.notes != null
         ? String(row.notes)
         : undefined,
-    kind: 'new',
+    kind: receiptNo.startsWith('R3-BILL-') ? 'quick_bill' : 'new',
     createdAt,
   };
 }
@@ -404,10 +431,13 @@ export async function upsertMemberInSupabase(
       .from('members')
       .upsert(memberToRow(member), { onConflict: 'id' });
     if (error) {
-      if (error.message.toLowerCase().includes('gender')) {
+      const lower = error.message.toLowerCase();
+      if (lower.includes('status') || lower.includes('gender')) {
+        const includeGender = !lower.includes('gender');
+        const includeStatus = !lower.includes('status');
         const { error: retryErr } = await supabase
           .from('members')
-          .upsert(memberToRow(member, false), { onConflict: 'id' });
+          .upsert(memberToRow(member, includeGender, includeStatus), { onConflict: 'id' });
         if (!retryErr) return { ok: true };
       }
       console.warn('Supabase member upsert error:', error.message);
@@ -429,10 +459,13 @@ export async function bulkUpsertMembersInSupabase(
       .from('members')
       .upsert(members.map((m) => memberToRow(m)), { onConflict: 'id' });
     if (error) {
-      if (error.message.toLowerCase().includes('gender')) {
+      const lower = error.message.toLowerCase();
+      if (lower.includes('status') || lower.includes('gender')) {
+        const includeGender = !lower.includes('gender');
+        const includeStatus = !lower.includes('status');
         const { error: retryErr } = await supabase
           .from('members')
-          .upsert(members.map((m) => memberToRow(m, false)), { onConflict: 'id' });
+          .upsert(members.map((m) => memberToRow(m, includeGender, includeStatus)), { onConflict: 'id' });
         if (!retryErr) return { ok: true };
       }
       console.warn('Supabase bulk members upsert error:', error.message);

@@ -17,10 +17,14 @@ export interface PlanTier {
 
 export type MemberStatus = 'active' | 'expiring' | 'expired';
 
+export type MemberActivityStatus = 'Active' | 'Inactive';
+
 export type Gender = 'Male' | 'Female' | 'Other';
 
 export type FilterKey =
   | 'all'
+  | 'status_active'
+  | 'inactive'
   | 'expiring_today'
   | 'active'
   | 'expiring'
@@ -37,6 +41,7 @@ export interface Member {
   email?: string;
   dob?: string; // YYYY-MM-DD (optional)
   gender?: Gender;
+  status?: MemberActivityStatus; // 'Active' | 'Inactive', defaults to 'Active'
   planId: PlanTierId;
   planName: string;
   customDurationDays?: number;
@@ -49,8 +54,9 @@ export interface Member {
 }
 
 export interface EnrichedMember extends Member {
+  status: MemberActivityStatus; // 'Active' | 'Inactive'
+  feeStatus: MemberStatus; // 'active' | 'expiring' | 'expired'
   daysRemaining: number;
-  status: MemberStatus;
   isBirthdayToday: boolean;
 }
 
@@ -94,7 +100,8 @@ export interface PaymentReceipt {
   planName: string;
   subTotal?: number; // defaults to amount if absent on legacy records
   discount?: number; // defaults to 0
-  amount: number; // Net Total Amount Paid = max(0, subTotal - discount)
+  balanceDue?: number; // optional remaining balance due
+  amount: number; // Net Total Amount Paid = max(0, subTotal - discount - balanceDue)
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
   validityText?: string; // customizable display e.g. "18 Nov 2026 to 18 Dec 2026"
@@ -103,7 +110,7 @@ export interface PaymentReceipt {
   paymentMethod?: PaymentMethod; // defaults to 'UPI / GPay'
   paymentStatus?: ReceiptPaymentStatus; // defaults to 'PAID'
   notes?: string; // custom footer / GST / studio address note
-  kind: 'new' | 'renewal';
+  kind: 'new' | 'renewal' | 'quick_bill';
   createdAt: string; // ISO timestamp
 }
 

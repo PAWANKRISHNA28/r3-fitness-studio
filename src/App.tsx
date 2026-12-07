@@ -8,6 +8,7 @@ import {
   Lock,
   MessageSquareShare,
   Plus,
+  Receipt,
   ShieldAlert,
   Sliders,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ import { LockScreen } from './components/LockScreen';
 import { LuxuryAnimatedBackground } from './components/LuxuryAnimatedBackground';
 import { MemberTable } from './components/MemberTable';
 import { PaymentReceiptModal } from './components/PaymentReceiptModal';
+import { QuickBillModal } from './components/QuickBillModal';
 import { RenewModal } from './components/RenewModal';
 import { SettingsModal } from './components/SettingsModal';
 import { WhatsAppHub } from './components/WhatsAppHub';
@@ -39,6 +41,7 @@ import {
   FilterKey,
   Gender,
   Member,
+  MemberActivityStatus,
   MessageTemplates,
   PaymentReceipt,
   PaymentRecord,
@@ -51,7 +54,6 @@ import {
   enrichMember,
   formatDisplayDate,
   formatINR,
-  isSameCalendarMonth,
   toLocalIsoDate,
 } from './utils/dateAndStatus';
 import {
@@ -70,6 +72,7 @@ import {
   verifyHandlePermission,
 } from './utils/fileHandleStore';
 import {
+  buildQuickBillWhatsAppMessage,
   canShareReceiptFile,
   copyPngBlobToClipboard,
   DEFAULT_RECEIPT_FOOTER,
@@ -111,7 +114,7 @@ interface BeforeInstallPromptEvent extends Event {
 export function App() {
   // Fast LocalStorage Cache
   const [members, setMembers] = useLocalStorage<Member[]>('r3_members_v3', []);
-  const [payments, setPayments] = useLocalStorage<PaymentRecord[]>(
+  const [, setPayments] = useLocalStorage<PaymentRecord[]>(
     'r3_payments_v3',
     []
   );
@@ -165,6 +168,7 @@ export function App() {
   const [editTarget, setEditTarget] = useState<Member | null>(null);
   const [renewTarget, setRenewTarget] = useState<EnrichedMember | null>(null);
   const [activeReceipt, setActiveReceipt] = useState<PaymentReceipt | null>(null);
+  const [isQuickBillOpen, setIsQuickBillOpen] = useState(false);
   const [isBulkQueueOpen, setIsBulkQueueOpen] = useState(false);
   const [bulkQueueMode, setBulkQueueMode] = useState<
     'urgent_reminders' | 'festival_broadcast' | 'today_expiries' | 'birthday'
@@ -705,7 +709,10 @@ export function App() {
   );
 
   const expiringTodayMembers = useMemo(
-    () => enrichedMembers.filter((m) => m.daysRemaining === 0),
+    () =>
+      enrichedMembers.filter(
+        (m) => m.status === 'Active' && m.daysRemaining === 0
+      ),
     [enrichedMembers]
   );
 
@@ -714,10 +721,18 @@ export function App() {
     let expiring = 0;
     let expired = 0;
     let pendingDues = 0;
+    let memberActive = 0;
+    let memberInactive = 0;
 
     for (const m of enrichedMembers) {
-      if (m.status === 'active') active += 1;
-      else if (m.status === 'expiring') {
+      if (m.status === 'Inactive') {
+        memberInactive += 1;
+        continue;
+      }
+
+      memberActive += 1;
+      if (m.feeStatus === 'active') active += 1;
+      else if (m.feeStatus === 'expiring') {
         expiring += 1;
         pendingDues += m.amount;
       } else {
@@ -728,6 +743,8 @@ export function App() {
 
     return {
       all: enrichedMembers.length,
+      memberActive,
+      memberInactive,
       expiringToday: expiringTodayMembers.length,
       active,
       expiring,
@@ -740,31 +757,46 @@ export function App() {
     };
   }, [enrichedMembers, birthdayMembers, expiringTodayMembers]);
 
-  const collectedMonthlyRevenue = useMemo(() => {
-    const now = new Date();
-    return payments
-      .filter((p) => isSameCalendarMonth(p.date, now))
-      .reduce((sum, p) => sum + p.amount, 0);
-  }, [payments]);
-
   const filteredMembers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
     return enrichedMembers.filter((m) => {
+      if (activeFilter === 'status_active' && m.status !== 'Active') return false;
+      if (activeFilter === 'inactive' && m.status !== 'Inactive') return false;
       if (activeFilter === 'birthday' && !m.isBirthdayToday) return false;
-      if (activeFilter === 'expiring_today' && m.daysRemaining !== 0) return false;
-      if (activeFilter === 'active' && m.status !== 'active') return false;
-      if (activeFilter === 'expiring' && m.status !== 'expiring') return false;
-      if (activeFilter === 'expired' && m.status !== 'expired') return false;
-      if (activeFilter === 'male' && (m.gender || 'Male') !== 'Male') return false;
-      if (activeFilter === 'female' && m.gender !== 'Female') return false;
       if (
-        activeFilter === 'dues' &&
-        m.status !== 'expiring' &&
-        m.status !== 'expired'
+        activeFilter === 'expiring_today' &&
+        (m.status !== 'Active' || m.daysRemaining !== 0)
       ) {
         return false;
       }
+      if (
+        activeFilter === 'active' &&
+        (m.status !== 'Active' || m.feeStatus !== 'active')
+      ) {
+        return false;
+      }
+      if (
+        activeFilter === 'expiring' &&
+        (m.status !== 'Active' || m.feeStatus !== 'expiring')
+      ) {
+        return false;
+      }
+      if (
+        activeFilter === 'expired' &&
+        (m.status !== 'Active' || m.feeStatus !== 'expired')
+      ) {
+        return false;
+      }
+      if (
+        activeFilter === 'dues' &&
+        (m.status !== 'Active' ||
+          (m.feeStatus !== 'expiring' && m.feeStatus !== 'expired'))
+      ) {
+        return false;
+      }
+      if (activeFilter === 'male' && (m.gender || 'Male') !== 'Male') return false;
+      if (activeFilter === 'female' && m.gender !== 'Female') return false;
 
       if (!query) return true;
 
@@ -782,7 +814,9 @@ export function App() {
   const urgentMembers = useMemo(
     () =>
       enrichedMembers.filter(
-        (m) => m.status === 'expiring' || m.status === 'expired'
+        (m) =>
+          m.status === 'Active' &&
+          (m.feeStatus === 'expiring' || m.feeStatus === 'expired')
       ),
     [enrichedMembers]
   );
@@ -792,6 +826,7 @@ export function App() {
     name: string;
     phone: string;
     gender?: Gender;
+    status?: MemberActivityStatus;
     email?: string;
     dob?: string;
     planId: PlanTierId;
@@ -817,6 +852,7 @@ export function App() {
       id: nextId,
       name: payload.name,
       gender: payload.gender || 'Male',
+      status: payload.status || 'Active',
       phone: payload.phone,
       email: payload.email,
       dob: payload.dob,
@@ -1229,6 +1265,130 @@ export function App() {
     openReceiptEmailForAttachment(receipt);
   };
 
+  // Save standalone Quick Bill into payment_receipts history (localStorage + Supabase + Excel)
+  const handleSaveQuickBill = (
+    bill: PaymentReceipt,
+    previousReceiptNo?: string
+  ) => {
+    const updatedReceipts = upsertReceiptList(receipts, bill, previousReceiptNo);
+    setReceipts(updatedReceipts);
+    trackSupabaseOp(upsertReceiptInSupabase(bill, previousReceiptNo));
+    writeToExcel(
+      members,
+      auditLogs,
+      upiId,
+      templates,
+      null,
+      adminPin,
+      updatedReceipts
+    );
+    return updatedReceipts;
+  };
+
+  // Quick Bill WhatsApp Dispatch: saves bill & opens single WhatsApp message with formatted summary
+  const handleSendQuickBillWhatsApp = (
+    bill: PaymentReceipt,
+    previousReceiptNo?: string
+  ) => {
+    const updatedReceipts = handleSaveQuickBill(bill, previousReceiptNo);
+    const formattedMessage = buildQuickBillWhatsAppMessage(bill);
+    openWhatsAppChat(bill.phone, formattedMessage, dispatchMode);
+
+    const logEntry: AuditLogEntry = {
+      id: `LOG-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      timestamp: new Date().toISOString(),
+      memberId: bill.memberId,
+      memberName: bill.memberName,
+      phone: bill.phone,
+      templateType: 'payment_receipt',
+      amount: bill.amount,
+      upiId: upiId.trim() || 'Not configured',
+      message: `Quick Bill WhatsApp (${bill.receiptNo}) — ${formatINR(bill.amount)}`,
+    };
+
+    const updatedLogs = [logEntry, ...auditLogs];
+    setAuditLogs(updatedLogs);
+    trackSupabaseOp(upsertLogInSupabase(logEntry));
+    writeToExcel(
+      members,
+      updatedLogs,
+      upiId,
+      templates,
+      null,
+      adminPin,
+      updatedReceipts
+    );
+    showToast(`Opened WhatsApp bill for ${bill.memberName} & saved to history`, 'success');
+  };
+
+  // Quick Bill Email Dispatch via EmailJS: saves bill & sends branded PNG receipt
+  const handleSendQuickBillEmail = async (
+    bill: PaymentReceipt,
+    cardElement: HTMLElement | null,
+    previousReceiptNo?: string
+  ) => {
+    const recipientEmail = (bill.email || '').trim();
+    if (!recipientEmail) {
+      showToast('Please enter an email address to email the bill.', 'error');
+      return;
+    }
+
+    const updatedReceipts = handleSaveQuickBill(bill, previousReceiptNo);
+    const result = await sendReceiptViaEmailJs(bill, cardElement);
+
+    if (result.ok) {
+      showToast(`Bill ${bill.receiptNo} emailed to ${recipientEmail}! ✓`, 'success');
+
+      const logEntry: AuditLogEntry = {
+        id: `LOG-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        timestamp: new Date().toISOString(),
+        memberId: bill.memberId,
+        memberName: bill.memberName,
+        phone: recipientEmail,
+        templateType: 'auto_email_receipt',
+        amount: bill.amount,
+        upiId: upiId.trim() || 'Not configured',
+        message: `Quick Bill Emailed (${bill.receiptNo}) — ${formatINR(bill.amount)}`,
+      };
+
+      const updatedLogs = [logEntry, ...auditLogs];
+      setAuditLogs(updatedLogs);
+      trackSupabaseOp(upsertLogInSupabase(logEntry));
+      writeToExcel(
+        members,
+        updatedLogs,
+        upiId,
+        templates,
+        null,
+        adminPin,
+        updatedReceipts
+      );
+      return;
+    }
+
+    if (result.storageError) {
+      showToast(
+        `Supabase Storage upload failed: ${result.error || 'bucket or RLS error'}`,
+        'error'
+      );
+      return;
+    }
+
+    if (result.unconfigured) {
+      showToast(
+        'EmailJS not configured in .env yet — opening mail app fallback.',
+        'error'
+      );
+    } else {
+      showToast(
+        `EmailJS error: ${result.error || 'delivery failed'} — opening mail app fallback.`,
+        'error'
+      );
+    }
+
+    openReceiptEmailForAttachment(bill);
+  };
+
   // Edit Member Handler (Auto-writes to Excel & Supabase)
   const handleSaveEditedMember = (updated: Member) => {
     const updatedMembers = members.map((m) =>
@@ -1252,6 +1412,28 @@ export function App() {
     writeToExcel(updatedMembers, auditLogs, upiId, templates);
   };
 
+  // Quick 1-click Member Status Toggle (Active vs Inactive)
+  const handleToggleMemberStatus = (member: EnrichedMember) => {
+    const nextStatus: MemberActivityStatus =
+      member.status === 'Inactive' ? 'Active' : 'Inactive';
+    const updated: Member = {
+      ...member,
+      status: nextStatus,
+    };
+    const updatedMembers = members.map((m) =>
+      m.id === member.id ? updated : m
+    );
+    setMembers(updatedMembers);
+    trackSupabaseOp(upsertMemberInSupabase(updated));
+    writeToExcel(updatedMembers, auditLogs, upiId, templates);
+    showToast(
+      nextStatus === 'Active'
+        ? `✅ Marked ${member.name} as Active (Regular)`
+        : `⏸️ Marked ${member.name} as Inactive (Stopped / Left)`,
+      'info'
+    );
+  };
+
   // Direct WhatsApp Dispatch + Audit Log (Auto-writes to Excel)
   const handleDispatchWhatsApp = async (
     member: EnrichedMember,
@@ -1259,7 +1441,7 @@ export function App() {
   ) => {
     const templateType: TemplateType =
       overrideTemplate ||
-      (member.status === 'expired' ? 'overdue' : 'pre_expiry');
+      (member.feeStatus === 'expired' ? 'overdue' : 'pre_expiry');
 
     const templateString =
       templates[templateType] || DEFAULT_TEMPLATES[templateType] || '';
@@ -1683,7 +1865,7 @@ export function App() {
                       if (cloudStatus === 'local_mode') {
                         if (!isSupabaseConfigured) {
                           showToast(
-                            'Supabase not configured: Check VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env',
+                            'Supabase not configured: Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY in .env',
                             'error',
                             {
                               label: 'Retry Sync',
@@ -1693,7 +1875,18 @@ export function App() {
                             }
                           );
                         } else {
-                          showToast('Testing Supabase Cloud connection...', 'info');
+                          const detail =
+                            syncErrorMessage ||
+                            cloudError ||
+                            (typeof navigator !== 'undefined' && !navigator.onLine
+                              ? 'Browser is offline. Running in Local Mode.'
+                              : 'Connecting to Supabase Cloud...');
+                          showToast(`Local Mode: ${detail}`, 'info', {
+                            label: 'Retry Sync',
+                            onClick: () => {
+                              void syncFromCloudRef.current(true);
+                            },
+                          });
                           void syncFromCloudRef.current(true);
                         }
                         return;
@@ -1825,6 +2018,16 @@ export function App() {
                 <span className="font-mono-tabular rounded-md bg-black/40 px-1.5 py-0.5 text-[11px] text-[#FF99AC]">
                   {expiringTodayMembers.length}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsQuickBillOpen(true)}
+                className="col-span-2 sm:col-auto inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#8A0021] bg-[#6D001A]/45 px-3.5 py-2.5 text-xs font-bold text-white shadow-[0_0_20px_rgba(109,0,26,0.35)] backdrop-blur-xl transition-all hover:border-[#FF99AC]/50 hover:bg-[#8A0021]"
+                title="Open Standalone Quick Bill & Receipt Generator"
+              >
+                <Receipt className="h-4 w-4 text-[#FF99AC]" />
+                <span>Generate Bill</span>
               </button>
 
               <button
@@ -1998,14 +2201,12 @@ export function App() {
           </div>
         )}
 
-        {/* 5-Card Executive KPI Summary Strip */}
+        {/* 4-Card Executive KPI Summary Strip */}
         <KpiStrip
           totalCount={statusCounts.all}
           activeCount={statusCounts.active}
           expiringCount={statusCounts.expiring}
           expiredCount={statusCounts.expired}
-          collectedMonthlyRevenue={collectedMonthlyRevenue}
-          pendingDues={statusCounts.pendingDues}
           activeFilter={activeFilter}
           onSelectFilter={setActiveFilter}
         />
@@ -2017,6 +2218,8 @@ export function App() {
               members={filteredMembers}
               totalCounts={{
                 all: statusCounts.all,
+                memberActive: statusCounts.memberActive,
+                memberInactive: statusCounts.memberInactive,
                 expiringToday: statusCounts.expiringToday,
                 expiring: statusCounts.expiring,
                 expired: statusCounts.expired,
@@ -2030,6 +2233,7 @@ export function App() {
               onSearchChange={setSearchQuery}
               activeFilter={activeFilter}
               onSelectFilter={setActiveFilter}
+              onToggleMemberStatus={handleToggleMemberStatus}
               onQuickWhatsApp={(member) => handleDispatchWhatsApp(member)}
               onSendBirthdayWish={(member) =>
                 handleDispatchWhatsApp(member, 'birthday')
@@ -2132,6 +2336,17 @@ export function App() {
         onSaveReceipt={handleSaveReceipt}
         onSendWhatsApp={handleSendReceiptWhatsApp}
         onSendEmail={handleSendReceiptEmail}
+        onToast={showToast}
+      />
+
+      <QuickBillModal
+        isOpen={isQuickBillOpen}
+        onClose={() => setIsQuickBillOpen(false)}
+        members={enrichedMembers}
+        existingReceipts={receipts}
+        onSaveBill={handleSaveQuickBill}
+        onSendWhatsApp={handleSendQuickBillWhatsApp}
+        onSendEmail={handleSendQuickBillEmail}
         onToast={showToast}
       />
 

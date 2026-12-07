@@ -5,6 +5,7 @@ import {
   AuditLogTemplateType,
   Gender,
   Member,
+  MemberActivityStatus,
   MessageTemplates,
   PaymentReceipt,
   PlanTierId,
@@ -118,6 +119,7 @@ export function buildExcelWorkbook(
   const memberHeaders = [
     'Member_ID',
     'Name',
+    'Status',
     'Gender',
     'Phone',
     'Email',
@@ -143,6 +145,7 @@ export function buildExcelWorkbook(
     return [
       m.id,
       m.name,
+      m.status === 'Inactive' ? 'Inactive' : 'Active',
       m.gender || 'Male',
       m.phone,
       m.email || '',
@@ -160,6 +163,7 @@ export function buildExcelWorkbook(
   wsMembers['!cols'] = [
     { wch: 14 }, // Member_ID
     { wch: 22 }, // Name
+    { wch: 12 }, // Status
     { wch: 12 }, // Gender
     { wch: 18 }, // Phone
     { wch: 26 }, // Email
@@ -273,7 +277,8 @@ export function buildExcelWorkbook(
   const receiptRows = receipts.map((r) => {
     const subTotal = typeof r.subTotal === 'number' ? r.subTotal : r.amount;
     const discount = typeof r.discount === 'number' ? r.discount : 0;
-    const netTotal = Math.max(0, subTotal - discount);
+    const balanceDue = typeof r.balanceDue === 'number' ? Math.max(0, r.balanceDue) : 0;
+    const netTotal = Math.max(0, subTotal - discount - balanceDue);
     return [
       r.receiptNo,
       r.receiptDateTime || '',
@@ -292,7 +297,11 @@ export function buildExcelWorkbook(
       r.paymentStatus || 'PAID',
       r.notes ?? '',
       r.paymentDate,
-      r.kind === 'renewal' ? 'Renewal' : 'New Enrollment',
+      r.kind === 'renewal'
+        ? 'Renewal'
+        : r.kind === 'quick_bill'
+        ? 'Quick Bill'
+        : 'New Enrollment',
       r.createdAt,
     ];
   });
@@ -406,6 +415,20 @@ export function parseExcelWorkbook(data: ArrayBuffer | Uint8Array): ParsedExcelD
         gender = 'Male';
       }
 
+      const statusRaw = String(
+        row['Status'] ||
+          row['status'] ||
+          row['Member_Status'] ||
+          row['Member Status'] ||
+          row['Standing'] ||
+          row['standing'] ||
+          ''
+      ).trim().toLowerCase();
+      const status: MemberActivityStatus =
+        statusRaw === 'inactive' || statusRaw === 'stopped' || statusRaw === 'left'
+          ? 'Inactive'
+          : 'Active';
+
       const phone = String(row['Phone'] || row['phone'] || '').trim();
       const emailRaw = String(
         row['Email'] ||
@@ -459,6 +482,7 @@ export function parseExcelWorkbook(data: ArrayBuffer | Uint8Array): ParsedExcelD
       parsedMembers.push({
         id,
         name,
+        status,
         gender,
         phone,
         email,

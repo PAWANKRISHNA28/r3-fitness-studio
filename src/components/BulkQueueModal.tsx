@@ -85,7 +85,7 @@ export const BulkQueueModal: React.FC<BulkQueueModalProps> = ({
     if (templateOverrides[member.id]) return templateOverrides[member.id];
     if (defaultTemplateType) return defaultTemplateType;
     if (mode === 'festival_broadcast') return 'festival_event';
-    return member.status === 'expired' ? 'overdue' : 'pre_expiry';
+    return member.feeStatus === 'expired' ? 'overdue' : 'pre_expiry';
   };
 
   const handleSendOne = (member: EnrichedMember) => {
@@ -204,7 +204,7 @@ export const BulkQueueModal: React.FC<BulkQueueModalProps> = ({
                       ? 'border-[#262626] bg-[#0A0A0A] opacity-70'
                       : isFestival
                       ? 'border-white/10 bg-[#141414]/90'
-                      : member.status === 'expired'
+                      : member.feeStatus === 'expired'
                       ? 'border-[#6D001A] bg-[#140509]'
                       : 'border-[#262626] bg-[#141414]'
                   }`}
@@ -216,9 +216,9 @@ export const BulkQueueModal: React.FC<BulkQueueModalProps> = ({
                       </span>
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                          member.status === 'expired'
+                          member.feeStatus === 'expired'
                             ? 'border border-[#8A0021] bg-[#6D001A]/60 text-[#FF99AC]'
-                            : member.status === 'expiring'
+                            : member.feeStatus === 'expiring'
                             ? 'border border-amber-400/35 bg-amber-500/10 text-amber-200'
                             : 'border border-white/20 bg-white/5 text-white'
                         }`}

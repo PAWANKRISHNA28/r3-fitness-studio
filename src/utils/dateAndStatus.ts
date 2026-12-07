@@ -1,4 +1,9 @@
-import { EnrichedMember, Member, MemberStatus } from '../types/gym';
+import {
+  EnrichedMember,
+  Member,
+  MemberActivityStatus,
+  MemberStatus,
+} from '../types/gym';
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24;
 
@@ -88,10 +93,14 @@ export function enrichMember(
   referenceDate: Date = new Date()
 ): EnrichedMember {
   const daysRemaining = calculateDaysRemaining(member.endDate, referenceDate);
+  const activityStatus: MemberActivityStatus =
+    member.status === 'Inactive' ? 'Inactive' : 'Active';
+
   return {
     ...member,
+    status: activityStatus,
+    feeStatus: deriveMemberStatus(daysRemaining),
     daysRemaining,
-    status: deriveMemberStatus(daysRemaining),
     isBirthdayToday: isBirthdayToday(member.dob, referenceDate),
   };
 }

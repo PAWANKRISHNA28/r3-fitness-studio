@@ -25,6 +25,8 @@ interface MemberTableProps {
   members: EnrichedMember[];
   totalCounts: {
     all: number;
+    memberActive?: number;
+    memberInactive?: number;
     expiringToday?: number;
     expiring: number;
     expired: number;
@@ -38,6 +40,7 @@ interface MemberTableProps {
   onSearchChange: (value: string) => void;
   activeFilter: FilterKey;
   onSelectFilter: (filter: FilterKey) => void;
+  onToggleMemberStatus?: (member: EnrichedMember) => void;
   onQuickWhatsApp: (member: EnrichedMember) => void;
   onSendBirthdayWish: (member: EnrichedMember) => void;
   onSendFestivalWish?: (member: EnrichedMember) => void;
@@ -52,10 +55,12 @@ interface MemberTableProps {
 
 const FILTER_PILLS: { key: FilterKey; label: string }[] = [
   { key: 'all', label: 'All' },
+  { key: 'status_active', label: 'Active' },
+  { key: 'inactive', label: 'Inactive' },
   { key: 'expiring_today', label: 'Expiring Today' },
   { key: 'expiring', label: 'Renewal Due Soon' },
   { key: 'expired', label: 'Fees Overdue' },
-  { key: 'active', label: 'Fees Paid / Active' },
+  { key: 'active', label: 'Fees Paid' },
   { key: 'male', label: 'Male' },
   { key: 'female', label: 'Female' },
 ];
@@ -67,6 +72,7 @@ export const MemberTable: React.FC<MemberTableProps> = ({
   onSearchChange,
   activeFilter,
   onSelectFilter,
+  onToggleMemberStatus,
   onQuickWhatsApp,
   onSendBirthdayWish,
   onSendFestivalWish,
@@ -119,6 +125,8 @@ export const MemberTable: React.FC<MemberTableProps> = ({
             const isSelected = activeFilter === pill.key;
             let count = 0;
             if (pill.key === 'all') count = totalCounts.all;
+            else if (pill.key === 'status_active') count = totalCounts.memberActive ?? 0;
+            else if (pill.key === 'inactive') count = totalCounts.memberInactive ?? 0;
             else if (pill.key === 'expiring_today') count = totalCounts.expiringToday ?? 0;
             else if (pill.key === 'expiring') count = totalCounts.expiring;
             else if (pill.key === 'expired') count = totalCounts.expired;
@@ -221,6 +229,7 @@ export const MemberTable: React.FC<MemberTableProps> = ({
           <thead>
             <tr className="border-b border-white/10 bg-[#0A0A0A]/75 text-[11px] font-semibold tracking-[0.12em] text-[#A3A3A3] uppercase">
               <th className="px-5 py-3.5">Member</th>
+              <th className="px-3.5 py-3.5">Status</th>
               <th className="px-3.5 py-3.5">Gender</th>
               <th className="px-4 py-3.5">Plan Tier</th>
               <th className="px-4 py-3.5">Validity Window</th>
@@ -232,7 +241,7 @@ export const MemberTable: React.FC<MemberTableProps> = ({
           <tbody className="divide-y divide-white/10">
             {members.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-6 py-16 text-center">
+                <td colSpan={8} className="px-6 py-16 text-center">
                   {totalCounts.all === 0 ? (
                     <div className="mx-auto flex max-w-md flex-col items-center">
                       <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#6D001A] bg-[#6D001A]/25 text-[#FF99AC] shadow-[0_0_24px_rgba(109,0,26,0.3)]">
@@ -287,7 +296,9 @@ export const MemberTable: React.FC<MemberTableProps> = ({
                   <tr
                     key={member.id}
                     className={`group transition-colors ${
-                      member.daysRemaining === 0
+                      member.status === 'Inactive'
+                        ? 'opacity-70 bg-zinc-950/40 hover:bg-zinc-900/60'
+                        : member.daysRemaining === 0
                         ? 'bg-[#6D001A]/20 hover:bg-[#6D001A]/30'
                         : member.isBirthdayToday
                         ? 'bg-[#6D001A]/10 hover:bg-[#6D001A]/20'
@@ -304,11 +315,13 @@ export const MemberTable: React.FC<MemberTableProps> = ({
                           onClick={() => onSelectPreviewMember(member.id)}
                           title="Preview member in WhatsApp Dispatch Hub"
                           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition-colors ${
-                            member.daysRemaining === 0
+                            member.status === 'Inactive'
+                              ? 'border-zinc-700 bg-zinc-800 text-zinc-400'
+                              : member.daysRemaining === 0
                               ? 'border-[#FF99AC] bg-[#6D001A] text-white shadow-[0_0_14px_rgba(109,0,26,0.7)]'
                               : member.isBirthdayToday
                               ? 'border-[#8A0021] bg-[#6D001A] text-white shadow-[0_0_12px_rgba(109,0,26,0.6)]'
-                              : member.status === 'expired'
+                              : member.feeStatus === 'expired'
                               ? 'border-[#6D001A] bg-[#6D001A]/35 text-[#FF99AC]'
                               : isPreviewSelected
                               ? 'border-white bg-white text-black'
@@ -348,6 +361,29 @@ export const MemberTable: React.FC<MemberTableProps> = ({
                           </div>
                         </div>
                       </div>
+                    </td>
+
+                    {/* 1-Click Status Pill / Toggle */}
+                    <td className="px-3.5 py-3.5">
+                      <button
+                        type="button"
+                        onClick={() => onToggleMemberStatus?.(member)}
+                        title={`Click to mark as ${member.status === 'Inactive' ? 'Active (Regular)' : 'Inactive (Stopped / Left)'}`}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                          member.status === 'Active'
+                            ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25 shadow-[0_0_10px_rgba(16,185,129,0.2)]'
+                            : 'border-zinc-700 bg-zinc-800/80 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-200'
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            member.status === 'Active'
+                              ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]'
+                              : 'bg-zinc-500'
+                          }`}
+                        />
+                        <span>{member.status === 'Active' ? 'Active' : 'Inactive'}</span>
+                      </button>
                     </td>
 
                     {/* Gender */}
@@ -395,7 +431,12 @@ export const MemberTable: React.FC<MemberTableProps> = ({
 
                     {/* Fee & Renewal Status Badge */}
                     <td className="px-4 py-3.5">
-                      {member.daysRemaining === 0 ? (
+                      {member.status === 'Inactive' ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs font-medium text-zinc-400">
+                          <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
+                          <span>Membership Paused / Left</span>
+                        </span>
+                      ) : member.daysRemaining === 0 ? (
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FF99AC] bg-[#6D001A] px-2.5 py-1 text-xs font-bold text-white shadow-[0_0_16px_rgba(109,0,26,0.6)] animate-pulse">
                           <span className="h-1.5 w-1.5 rounded-full bg-[#FF99AC]" />
                           <span>Expires Today</span>
@@ -403,7 +444,7 @@ export const MemberTable: React.FC<MemberTableProps> = ({
                             &middot; 0d left
                           </span>
                         </span>
-                      ) : member.status === 'expiring' ? (
+                      ) : member.feeStatus === 'expiring' ? (
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200">
                           <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
                           <span>Renewal Due Soon</span>
@@ -411,7 +452,7 @@ export const MemberTable: React.FC<MemberTableProps> = ({
                             &middot; {formatDaysBadgeText(member.daysRemaining)}
                           </span>
                         </span>
-                      ) : member.status === 'expired' ? (
+                      ) : member.feeStatus === 'expired' ? (
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-[#8A0021] bg-[#6D001A]/60 px-2.5 py-1 text-xs font-semibold text-[#FF99AC] shadow-[0_0_14px_rgba(109,0,26,0.35)]">
                           <span className="h-1.5 w-1.5 rounded-full bg-[#FF99AC]" />
                           <span>Fees Overdue</span>
@@ -469,8 +510,9 @@ export const MemberTable: React.FC<MemberTableProps> = ({
                           onClick={() => onQuickWhatsApp(member)}
                           title="Send WhatsApp reminder & log dispatch"
                           className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-all ${
-                            member.status === 'expired' ||
-                            member.status === 'expiring'
+                            member.status === 'Active' &&
+                            (member.feeStatus === 'expired' ||
+                              member.feeStatus === 'expiring')
                               ? 'border-[#6D001A] bg-[#6D001A]/35 text-[#FF99AC] hover:border-[#8A0021] hover:bg-[#8A0021] hover:text-white'
                               : 'border-[#262626] bg-[#141414] text-[#A3A3A3] hover:border-[#404040] hover:text-white'
                           }`}
@@ -575,7 +617,9 @@ export const MemberTable: React.FC<MemberTableProps> = ({
               <div
                 key={member.id}
                 className={`rounded-2xl border p-4 transition-all ${
-                  member.daysRemaining === 0
+                  member.status === 'Inactive'
+                    ? 'opacity-75 border-zinc-800 bg-[#0A0A0C]/90'
+                    : member.daysRemaining === 0
                     ? 'border-[#FF99AC]/50 bg-[#6D001A]/25 shadow-[0_0_18px_rgba(109,0,26,0.35)]'
                     : member.isBirthdayToday
                     ? 'border-[#8A0021] bg-[#6D001A]/15 shadow-[0_0_14px_rgba(109,0,26,0.25)]'
@@ -635,6 +679,23 @@ export const MemberTable: React.FC<MemberTableProps> = ({
                             </span>
                           );
                         })()}
+                        <button
+                          type="button"
+                          onClick={() => onToggleMemberStatus?.(member)}
+                          title={`Click to mark as ${member.status === 'Inactive' ? 'Active (Regular)' : 'Inactive (Stopped / Left)'}`}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold transition-all cursor-pointer ${
+                            member.status === 'Active'
+                              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                              : 'border-zinc-700 bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-200'
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              member.status === 'Active' ? 'bg-emerald-400' : 'bg-zinc-500'
+                            }`}
+                          />
+                          <span>{member.status === 'Active' ? 'Active' : 'Inactive'}</span>
+                        </button>
                       </div>
                       <p className="font-mono-tabular text-xs text-[#A3A3A3] mt-0.5">
                         {member.phone}
@@ -667,17 +728,22 @@ export const MemberTable: React.FC<MemberTableProps> = ({
                   </div>
 
                   {/* Status Badge */}
-                  {member.daysRemaining === 0 ? (
+                  {member.status === 'Inactive' ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-700 bg-zinc-800/80 px-2.5 py-0.5 text-[10px] font-medium text-zinc-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
+                      <span>Paused / Left</span>
+                    </span>
+                  ) : member.daysRemaining === 0 ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FF99AC] bg-[#6D001A] px-2.5 py-0.5 text-[10px] font-bold text-white shadow-[0_0_12px_rgba(109,0,26,0.6)] animate-pulse">
                       <span className="h-1.5 w-1.5 rounded-full bg-[#FF99AC]" />
                       <span>Expires Today</span>
                     </span>
-                  ) : member.status === 'expiring' ? (
+                  ) : member.feeStatus === 'expiring' ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-medium text-amber-200">
                       <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
                       <span>Due Soon ({formatDaysBadgeText(member.daysRemaining)})</span>
                     </span>
-                  ) : member.status === 'expired' ? (
+                  ) : member.feeStatus === 'expired' ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-[#8A0021] bg-[#6D001A]/60 px-2.5 py-0.5 text-[10px] font-semibold text-[#FF99AC]">
                       <span className="h-1.5 w-1.5 rounded-full bg-[#FF99AC]" />
                       <span>Overdue ({formatDaysBadgeText(member.daysRemaining)})</span>
@@ -707,7 +773,8 @@ export const MemberTable: React.FC<MemberTableProps> = ({
                     type="button"
                     onClick={() => onQuickWhatsApp(member)}
                     className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
-                      member.status === 'expired' || member.status === 'expiring'
+                      member.status === 'Active' &&
+                      (member.feeStatus === 'expired' || member.feeStatus === 'expiring')
                         ? 'border-[#6D001A] bg-[#6D001A]/40 text-[#FF99AC] hover:border-[#8A0021] hover:bg-[#8A0021] hover:text-white'
                         : 'border-[#262626] bg-[#141414] text-white hover:border-[#404040]'
                     }`}

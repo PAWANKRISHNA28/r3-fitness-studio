@@ -5,6 +5,7 @@
 create table if not exists public.members (
   id text primary key,
   name text not null,
+  status text default 'Active',
   gender text default 'Male',
   phone text not null,
   email text,
@@ -17,6 +18,7 @@ create table if not exists public.members (
 );
 
 -- Idempotent column check for existing members tables
+alter table public.members add column if not exists status text default 'Active';
 alter table public.members add column if not exists gender text default 'Male';
 
 -- 2. Payment Receipts Table

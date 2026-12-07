@@ -17,6 +17,7 @@ export const PAYMENT_METHOD_OPTIONS = [
 export interface NormalizedPaymentReceipt extends PaymentReceipt {
   subTotal: number;
   discount: number;
+  balanceDue: number;
   amount: number;
   validityText: string;
   receiptDateTime: string;
@@ -55,13 +56,18 @@ export function normalizeReceipt(receipt: PaymentReceipt): NormalizedPaymentRece
     typeof receipt.discount === 'number' && Number.isFinite(receipt.discount)
       ? Math.max(0, receipt.discount)
       : 0;
-  const amount = Math.max(0, subTotal - discount);
+  const balanceDue =
+    typeof receipt.balanceDue === 'number' && Number.isFinite(receipt.balanceDue)
+      ? Math.max(0, receipt.balanceDue)
+      : 0;
+  const amount = Math.max(0, subTotal - discount - balanceDue);
   const defaultValidity = `${formatDisplayDate(receipt.startDate)} to ${formatDisplayDate(receipt.endDate)}`;
 
   return {
     ...receipt,
     subTotal,
     discount,
+    balanceDue,
     amount,
     validityText: (receipt.validityText || '').trim() || defaultValidity,
     receiptDateTime:
@@ -99,6 +105,91 @@ export function generateReceiptNo(
 
   const nextSeq = String(maxSeq + 1).padStart(3, '0');
   return `${prefix}${nextSeq}`;
+}
+
+/**
+ * Generates a unique Quick Bill / Receipt Number: R3-BILL-YYYYMMDD-XXXX
+ */
+export function generateBillNo(
+  existingReceipts: PaymentReceipt[],
+  billDateIso?: string
+): string {
+  const dateIso = billDateIso || toLocalIsoDate();
+  const compactDate = dateIso.replace(/-/g, '');
+  const prefix = `R3-BILL-${compactDate}-`;
+
+  const existingSet = new Set(existingReceipts.map((r) => r.receiptNo));
+  let maxSeq = 0;
+  for (const rec of existingReceipts) {
+    if (rec.receiptNo.startsWith(prefix)) {
+      const seqPart = Number(rec.receiptNo.slice(prefix.length));
+      if (Number.isFinite(seqPart) && seqPart > maxSeq) {
+        maxSeq = seqPart;
+      }
+    }
+  }
+
+  let candidateSeq = maxSeq + 1;
+  let candidate = `${prefix}${String(candidateSeq).padStart(4, '0')}`;
+  while (existingSet.has(candidate)) {
+    candidateSeq += 1;
+    candidate = `${prefix}${String(candidateSeq).padStart(4, '0')}`;
+  }
+  return candidate;
+}
+
+/**
+ * Formats a concise, branded WhatsApp bill summary for Quick Bill dispatch.
+ */
+export function buildQuickBillWhatsAppMessage(receipt: PaymentReceipt): string {
+  const r = normalizeReceipt(receipt);
+  const formattedTotal = r.amount.toLocaleString('en-IN');
+  const statusLabel =
+    r.paymentStatus === 'PAID'
+      ? 'PAID ✅'
+      : r.paymentStatus === 'PARTIAL'
+      ? 'PARTIAL PAYMENT ⏳'
+      : 'PENDING ⏳';
+
+  const lines = [
+    '🧾 *R3 FITNESS STUDIO — OFFICIAL BILL / RECEIPT*',
+    `Bill No: ${r.receiptNo}`,
+    `Date: ${r.receiptDateTime}`,
+    `Customer: ${r.memberName}`,
+    `Phone: ${r.phone || '—'}`,
+  ];
+
+  if (r.email) {
+    lines.push(`Email: ${r.email}`);
+  }
+
+  lines.push(`Item / Service: ${r.planName}`);
+
+  if (r.validityText && r.validityText !== 'N/A' && r.validityText !== '—') {
+    lines.push(`Period: ${r.validityText}`);
+  }
+
+  if (r.discount > 0 || r.balanceDue > 0) {
+    lines.push(`Sub Total: ₹${r.subTotal.toLocaleString('en-IN')}`);
+  }
+  if (r.discount > 0) {
+    lines.push(`Discount: -₹${r.discount.toLocaleString('en-IN')}`);
+  }
+  lines.push(`*Total Paid: ₹${formattedTotal}*`);
+  if (r.balanceDue > 0) {
+    lines.push(`Balance Due: ₹${r.balanceDue.toLocaleString('en-IN')}`);
+  }
+
+  lines.push(
+    `Payment Mode: ${r.paymentMethod}`,
+    `Status: ${statusLabel}`
+  );
+
+  if (r.notes.trim()) {
+    lines.push('', r.notes.trim());
+  }
+
+  return lines.join('\n');
 }
 
 /**
@@ -570,7 +661,11 @@ export async function renderReceiptCanvasBlob(receipt: PaymentReceipt): Promise<
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '800 18px Inter, system-ui, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('TOTAL AMOUNT PAID', leftX + 26, sumY + 190);
+  ctx.fillText(
+    r.balanceDue > 0 ? 'AMOUNT PAID (BAL DUE ₹' + r.balanceDue.toLocaleString('en-IN') + ')' : 'TOTAL AMOUNT PAID',
+    leftX + 26,
+    sumY + 190
+  );
 
   ctx.fillStyle = '#FFFFFF';
   ctx.font = '800 38px "JetBrains Mono", monospace';
@@ -825,10 +920,20 @@ export function openReceiptEmailForAttachment(receipt: PaymentReceipt): void {
 // EmailJS 1-Click Automatic Receipt Dispatch
 // ============================================================
 
+export const DEFAULT_EMAILJS_SERVICE_ID = 'service_xsafsaf';
+export const DEFAULT_EMAILJS_TEMPLATE_ID = 'template_mffkxl6';
+export const DEFAULT_EMAILJS_PUBLIC_KEY = 'lJ-xBR5sPrxX_q3y6';
+
 function getEmailJsConfig() {
-  const serviceId = (import.meta.env.VITE_EMAILJS_SERVICE_ID || '').trim();
-  const templateId = (import.meta.env.VITE_EMAILJS_TEMPLATE_ID || '').trim();
-  const publicKey = (import.meta.env.VITE_EMAILJS_PUBLIC_KEY || '').trim();
+  const serviceId = (
+    import.meta.env.VITE_EMAILJS_SERVICE_ID || DEFAULT_EMAILJS_SERVICE_ID
+  ).trim();
+  const templateId = (
+    import.meta.env.VITE_EMAILJS_TEMPLATE_ID || DEFAULT_EMAILJS_TEMPLATE_ID
+  ).trim();
+  const publicKey = (
+    import.meta.env.VITE_EMAILJS_PUBLIC_KEY || DEFAULT_EMAILJS_PUBLIC_KEY
+  ).trim();
 
   const isPlaceholder = (val: string) =>
     !val ||

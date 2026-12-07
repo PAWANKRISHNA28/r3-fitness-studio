@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Cake, Calendar, Mail, Plus, UserPlus, Users, X } from 'lucide-react';
+import { Activity, Cake, Calendar, Mail, Plus, UserPlus, Users, X } from 'lucide-react';
 import { PLAN_MAP, PLAN_TIERS } from '../constants/plans';
-import { Gender, PlanTierId } from '../types/gym';
+import { Gender, MemberActivityStatus, PlanTierId } from '../types/gym';
 import {
   addDaysToIsoDate,
   formatDisplayDate,
@@ -19,6 +19,7 @@ interface AddMemberModalProps {
     email?: string;
     dob?: string;
     gender?: Gender;
+    status?: MemberActivityStatus;
     planId: PlanTierId;
     planName?: string;
     customDurationDays?: number;
@@ -38,6 +39,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
   const [email, setEmail] = useState('');
   const [dob, setDob] = useState('');
   const [gender, setGender] = useState<Gender>('Male');
+  const [status, setStatus] = useState<MemberActivityStatus>('Active');
   const [planId, setPlanId] = useState<PlanTierId>('month_1');
   const [customPlanName, setCustomPlanName] = useState('');
   const [customDurationDays, setCustomDurationDays] = useState<string>('30');
@@ -54,6 +56,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
     setEmail('');
     setDob('');
     setGender('Male');
+    setStatus('Active');
     setPlanId('month_1');
     setCustomPlanName('');
     setCustomDurationDays('30');
@@ -124,6 +127,7 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
       email: trimmedEmail || undefined,
       dob: dob ? dob.trim() : undefined,
       gender,
+      status,
       planId,
       planName:
         planId === 'custom'
@@ -283,6 +287,45 @@ export const AddMemberModal: React.FC<AddMemberModalProps> = ({
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Member Status Selector (Active vs Inactive) */}
+          <div>
+            <label className="mb-1.5 flex items-center justify-between text-[11px] font-semibold tracking-[0.12em] text-[#A3A3A3] uppercase">
+              <span className="flex items-center gap-1.5">
+                <Activity className="h-3.5 w-3.5 text-[#FF99AC]" />
+                <span>Member Status</span>
+              </span>
+              <span className="text-[10px] lowercase text-[#A3A3A3]/70 font-normal">
+                {status === 'Active' ? 'Regular enrolled member' : 'Stopped / Left gym'}
+              </span>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setStatus('Active')}
+                className={`min-h-[42px] flex items-center justify-center gap-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                  status === 'Active'
+                    ? 'border-emerald-500/60 bg-emerald-950/40 text-emerald-300 shadow-[0_0_16px_rgba(16,185,129,0.25)]'
+                    : 'bg-[#141417] border-[#242429] text-zinc-400 hover:border-white/20 hover:text-white'
+                }`}
+              >
+                <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                <span>Active (Regular)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatus('Inactive')}
+                className={`min-h-[42px] flex items-center justify-center gap-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                  status === 'Inactive'
+                    ? 'border-zinc-500/60 bg-zinc-800/60 text-zinc-200 shadow-[0_0_16px_rgba(161,161,170,0.2)]'
+                    : 'bg-[#141417] border-[#242429] text-zinc-400 hover:border-white/20 hover:text-white'
+                }`}
+              >
+                <span className="h-2 w-2 rounded-full bg-zinc-400" />
+                <span>Inactive (Stopped / Left)</span>
+              </button>
             </div>
           </div>
 

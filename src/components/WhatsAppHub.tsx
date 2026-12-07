@@ -65,7 +65,7 @@ export const WhatsAppHub: React.FC<WhatsAppHubProps> = ({
     ? hydrateMessageTemplate(activeTemplateText, previewMember, upiId)
     : activeTemplateText;
 
-  const activeMembersOnly = members.filter((m) => m.status === 'active');
+  const activeMembersOnly = members.filter((m) => (m.status || 'Active') === 'Active');
   const targetFestivalMembers =
     festivalAudience === 'all' ? members : activeMembersOnly;
 
